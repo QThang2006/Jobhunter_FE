@@ -1,4 +1,4 @@
-import { IBackendRes, ICompany, IAccount, IUser, IModelPaginate, IGetAccount, IJob, IResume, IPermission, IRole, ISkill, ISubscribers, IWorkShift, IBakeryNetworkStatus, IWebChatContact, IWebChatMessage, IWebRtcRoomInfo } from '@/types/backend';
+import { IBackendRes, ICompany, IAccount, IUser, IModelPaginate, IGetAccount, IJob, IResume, IPermission, IRole, ISkill, ISubscribers, IWorkShift, IWebChatContact, IWebChatMessage, IWebRtcRoomInfo } from '@/types/backend';
 import axios from 'config/axios-customize';
 import { nonAccentVietnamese } from '@/config/utils';
 
@@ -30,10 +30,6 @@ export const callGoogleLogin = (idToken?: string) => {
 
 export const callFetchAccount = () => {
     return axios.get<IBackendRes<IGetAccount>>('/api/v1/auth/account')
-}
-
-export const callGenerateStationCode = () => {
-    return axios.post<IBackendRes<{ code: string; formattedCode: string; expiresInSeconds: number; expiresAt: string }>, IBackendRes<{ code: string; formattedCode: string; expiresInSeconds: number; expiresAt: string }>>('/api/v1/auth/station-code');
 }
 
 export const callRefreshToken = () => {
@@ -416,21 +412,6 @@ export const callFetchMyWorkShifts = (query: string = 'page=1&size=20&sort=shift
 export const callFetchCompanyEmployees = (companyId?: string | number) => {
     const q = companyId ? `?companyId=${companyId}` : '';
     return axios.get<IBackendRes<IUser[]>>(`/api/v1/shifts/employees${q}`);
-};
-
-/**
- * Module Bakery P2P Network Monitor (Đồng bộ từ JobCake RMI Tracker — phân tách theo từng tiệm bánh)
- */
-export const callFetchBakeryNetworkStatus = (companyId?: number | string) => {
-    const query = companyId ? `?companyId=${companyId}` : '';
-    return axios.get<IBackendRes<IBakeryNetworkStatus>>(`/api/v1/bakery-network/status${query}`);
-};
-
-export const callSendBakeryDirective = (message: string, companyId?: number | string) => {
-    return axios.post<IBackendRes<{ queued: boolean; directive: string; companyId?: number; companyName?: string; pendingCount: number }>>(
-        '/api/v1/bakery-network/directive',
-        companyId ? { message, companyId: Number(companyId) } : { message }
-    );
 };
 
 /**

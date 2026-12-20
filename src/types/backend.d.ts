@@ -239,58 +239,6 @@ export interface IWorkShift {
     updatedAt?: string;
 }
 
-export interface IBakeryStationDto {
-    stationId: string;
-    bakerName: string;
-    email?: string;
-    kitchenZone: string;
-    companyId?: number | null;
-    companyName?: string;
-    ipAddress: string;
-    tcpPort: number;
-    udpPort: number;
-    status: string;
-    pingMs: number;
-}
-
-export interface ISharedRecipeIndex {
-    id: number;
-    fileName: string;
-    fileSize: number;
-    sha256Hash: string;
-    stationId: string;
-    bakerName: string;
-    kitchenZone: string;
-    companyId?: number | null;
-    companyName: string;
-    updatedAt: string;
-}
-
-export interface IBakeryStationLog {
-    id: number;
-    trackerHost: string;
-    companyId?: number | null;
-    companyName?: string;
-    eventType: string;
-    detail: string;
-    activeStationCount: number;
-    sharedRecipeCount: number;
-    createdAt: string;
-}
-
-export interface IBakeryNetworkStatus {
-    trackerOnline: boolean;
-    trackerHost: string;
-    rmiPort: number;
-    lastSyncAt: string | null;
-    onlineStations: IBakeryStationDto[];
-    sharedRecipes: ISharedRecipeIndex[];
-    recentLogs: IBakeryStationLog[];
-    pendingDirectiveCount: number;
-    scopedCompanyId?: number | null;
-    scopedCompanyName?: string;
-}
-
 export interface IWebChatContact {
     userId: number;
     name: string;

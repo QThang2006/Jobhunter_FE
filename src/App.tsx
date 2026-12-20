@@ -34,7 +34,6 @@ import ClientCompanyDetailPage from './pages/company/detail';
 import JobTabs from './pages/admin/job/job.tabs';
 import ShiftPage from './pages/admin/shift';
 import MyShiftsPage from './pages/shift/my-shifts';
-import BakeryNetworkPage from './pages/admin/bakery-network';
 import WebRtcInterviewRoomPage from './pages/interview/webrtc-room';
 
 const LayoutClient = () => {
@@ -144,13 +143,6 @@ export default function App() {
           element:
             <ProtectedRoute>
               <ShiftPage />
-            </ProtectedRoute>
-        },
-        {
-          path: "bakery-network",
-          element:
-            <ProtectedRoute>
-              <BakeryNetworkPage />
             </ProtectedRoute>
         },
         {

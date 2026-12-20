@@ -15,7 +15,6 @@ import {
     LogoutOutlined,
     HomeOutlined,
     FieldTimeOutlined,
-    ApartmentOutlined,
 } from '@ant-design/icons';
 import { Layout, Menu, Dropdown, Space, message, Avatar, Button, Drawer, Typography } from 'antd';
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -122,11 +121,6 @@ const LayoutAdmin = () => {
                     key: '/admin/shift',
                     icon: <FieldTimeOutlined />
                 }] : []),
-                {
-                    label: <Link to='/admin/bakery-network'>Mạng Xưởng Bánh P2P</Link>,
-                    key: '/admin/bakery-network',
-                    icon: <ApartmentOutlined />
-                },
                 ...(viewPermission || ACL_ENABLE === 'false' ? [{
                     label: <Link to='/admin/permission'>Quyền Hạn</Link>,
                     key: '/admin/permission',
@@ -168,7 +162,7 @@ const LayoutAdmin = () => {
 
     const itemsDropdown = [
         {
-            label: <span onClick={() => setOpenManageAccount(true)}><UserOutlined /> Quản lý tài khoản / Mã App</span>,
+            label: <span onClick={() => setOpenManageAccount(true)}><UserOutlined /> Quản lý tài khoản</span>,
             key: 'manage-account',
         },
         {
