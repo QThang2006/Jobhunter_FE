@@ -441,15 +441,27 @@ export const callFetchWebChatContacts = () => {
     return axios.get<IBackendRes<IWebChatContact[]>>('/api/v1/web-chat/contacts');
 };
 
+export const callFetchWebChatThread = (companyId: number | string, candidateId: number | string) => {
+    return axios.get<IBackendRes<IWebChatMessage[]>>(`/api/v1/web-chat/thread?companyId=${companyId}&candidateId=${candidateId}`);
+};
+
 export const callFetchWebChatMessages = (partnerId: number | string) => {
     return axios.get<IBackendRes<IWebChatMessage[]>>(`/api/v1/web-chat/messages/${partnerId}`);
 };
 
-export const callSendWebChatMessage = (receiverId: number | string, content: string, jobId?: number | string) => {
+export const callSendWebChatMessage = (payload: {
+    companyId?: number | string;
+    candidateId?: number | string;
+    receiverId?: number | string;
+    jobId?: number | string;
+    content: string;
+}) => {
     return axios.post<IBackendRes<IWebChatMessage>>('/api/v1/web-chat/send', {
-        receiverId: Number(receiverId),
-        jobId: jobId ? Number(jobId) : null,
-        content
+        companyId: payload.companyId ? Number(payload.companyId) : null,
+        candidateId: payload.candidateId ? Number(payload.candidateId) : null,
+        receiverId: payload.receiverId ? Number(payload.receiverId) : null,
+        jobId: payload.jobId ? Number(payload.jobId) : null,
+        content: payload.content
     });
 };
 
@@ -459,6 +471,12 @@ export const callResolveJobRecruiter = (jobId: number | string) => {
 
 export const callFetchWebChatUnreadCount = () => {
     return axios.get<IBackendRes<{ unreadCount: number }>>('/api/v1/web-chat/unread-count');
+};
+
+export const callMarkWebChatThreadRead = (companyId: number | string, candidateId: number | string) => {
+    return axios.put<IBackendRes<{ unreadCount: number }>, IBackendRes<{ unreadCount: number }>>(
+        `/api/v1/web-chat/thread/read?companyId=${companyId}&candidateId=${candidateId}`
+    );
 };
 
 export const callMarkWebChatRead = (partnerId: number | string) => {

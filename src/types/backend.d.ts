@@ -129,6 +129,7 @@ export interface IResume {
     interviewType?: 'ONLINE_P2P' | 'ONLINE_MEET' | 'OFFLINE';
     note?: string;
     companyName?: string;
+    companyId?: number;
     candidateCompanyName?: string;
     company?: {
         id?: string | number;
@@ -256,6 +257,8 @@ export interface IEmploymentHistory {
 
 export interface IWebChatContact {
     userId: number;
+    companyId?: number;
+    candidateId?: number;
     name: string;
     email: string;
     roleName: string;
@@ -267,6 +270,10 @@ export interface IWebChatContact {
 
 export interface IWebChatMessage {
     id: number;
+    companyId?: number;
+    companyName?: string;
+    candidateId?: number;
+    senderType?: 'CANDIDATE' | 'BAKERY_STAFF';
     senderId: number;
     senderName: string;
     senderEmail: string;

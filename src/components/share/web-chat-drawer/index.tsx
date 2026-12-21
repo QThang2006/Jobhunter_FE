@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatar, Badge, Button, Drawer, Empty, Input, List, Space, Tag, Tooltip, Typography, message } from 'antd';
-import { MessageOutlined, SendOutlined, UserOutlined } from '@ant-design/icons';
+import { MessageOutlined, SendOutlined, ShopOutlined, UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import {
     callFetchWebChatContacts,
     callFetchWebChatMessages,
+    callFetchWebChatThread,
     callFetchWebChatUnreadCount,
     callMarkWebChatRead,
+    callMarkWebChatThreadRead,
     callSendWebChatMessage
 } from '@/config/api';
 import { IWebChatContact, IWebChatMessage } from '@/types/backend';
@@ -25,19 +27,18 @@ const publishUnreadCount = (count: number) => {
     window.dispatchEvent(new CustomEvent<number>(UNREAD_COUNT_SYNC_EVENT, { detail: cachedUnreadCount }));
 };
 
-/**
- * Mở thẳng khung chat duy nhất trên toàn ứng dụng (từ nút icon Header, nút "Nhắn Tin Với Tiệm Bánh" hoặc nút "Nhắn Tin Ứng Viên").
- */
+const getThreadKey = (item?: { companyId?: number; candidateId?: number; userId?: number } | null): string => {
+    if (!item) return '';
+    if (item.companyId && item.candidateId) return `${item.companyId}:${item.candidateId}`;
+    return `legacy:${item.userId ?? ''}`;
+};
+
 export const triggerOpenWebChat = (contact?: IWebChatContact, jobId?: number | string, jobName?: string) => {
     window.dispatchEvent(new CustomEvent(OPEN_WEB_CHAT_EVENT, {
         detail: { contact, jobId, jobName }
     }));
 };
 
-/**
- * Nút icon Messenger đặt trên Header (Desktop / Mobile / Admin).
- * Không chứa <Drawer> bên trong nên dù xuất hiện ở nhiều thanh Header cũng KHÔNG bao giờ mở trùng 2 lớp Drawer!
- */
 const WebChatWidget = () => {
     const isAuthenticated = useAppSelector(state => state.account.isAuthenticated);
     const [unread, setUnread] = useState<number>(cachedUnreadCount);
@@ -55,7 +56,7 @@ const WebChatWidget = () => {
     if (!isAuthenticated) return null;
 
     return (
-        <Tooltip title="Tin nhắn trao đổi Tuyển dụng (Client-Server WebSocket)">
+        <Tooltip title="Tin nhắn hộp thư tuyển dụng (WebSocket STOMP)">
             <Badge count={unread} size="small" offset={[-2, 2]}>
                 <Button
                     type="text"
@@ -68,13 +69,14 @@ const WebChatWidget = () => {
     );
 };
 
-/**
- * Thành phần <Drawer> duy nhất được gắn đúng 1 lần tại LayoutApp.
- */
 export const WebChatDrawerHost = () => {
     const isAuthenticated = useAppSelector(state => state.account.isAuthenticated);
     const currentUser = useAppSelector(state => state.account.user);
     const { stompClient } = useWebSocket();
+
+    const isStaffView = Boolean(
+        currentUser?.role?.name && currentUser.role.name.toUpperCase() !== 'USER' && currentUser?.company?.id
+    );
 
     const [open, setOpen] = useState<boolean>(false);
     const [contacts, setContacts] = useState<IWebChatContact[]>([]);
@@ -96,7 +98,6 @@ export const WebChatDrawerHost = () => {
         selectedContactRef.current = selectedContact;
     }, [selectedContact]);
 
-    // Reset sạch state khi đăng xuất hoặc đổi tài khoản trong cùng trình duyệt
     useEffect(() => {
         setOpen(false);
         setContacts([]);
@@ -129,8 +130,8 @@ export const WebChatDrawerHost = () => {
             if (res?.data) {
                 const serverContacts = res.data;
                 const currentTarget = selectedContactRef.current;
-                // Giữ lại liên hệ vừa mở từ trang Job/CV nếu hai bên chưa gửi tin đầu tiên
-                if (currentTarget && !serverContacts.some(c => Number(c.userId) === Number(currentTarget.userId))) {
+                const currentKey = getThreadKey(currentTarget);
+                if (currentTarget && !serverContacts.some(c => getThreadKey(c) === currentKey)) {
                     setContacts([currentTarget, ...serverContacts]);
                 } else {
                     setContacts(serverContacts);
@@ -141,17 +142,26 @@ export const WebChatDrawerHost = () => {
         }
     }, [isAuthenticated]);
 
-    const loadConversation = useCallback(async (partnerId: number) => {
+    const loadConversation = useCallback(async (target: IWebChatContact) => {
         if (!isAuthenticated) return;
         try {
-            const res = await callFetchWebChatMessages(partnerId);
+            const res = target.companyId && target.candidateId
+                ? await callFetchWebChatThread(target.companyId, target.candidateId)
+                : await callFetchWebChatMessages(target.userId);
             if (res?.data) {
                 setMessages(res.data);
                 loadUnread();
                 loadContacts();
             }
-        } catch {
-            // silent
+        } catch (err: any) {
+            if (err?.response?.status === 403) {
+                message.warning('Bạn không còn quyền truy cập hộp thư này.');
+                setSelectedContact(null);
+                selectedContactRef.current = null;
+                setMessages([]);
+                loadContacts();
+                loadUnread();
+            }
         }
     }, [isAuthenticated, loadUnread, loadContacts]);
 
@@ -167,27 +177,28 @@ export const WebChatDrawerHost = () => {
         }
     }, [open, loadContacts]);
 
+    const selectedKey = getThreadKey(selectedContact);
     useEffect(() => {
-        if (selectedContact?.userId && open) {
-            loadConversation(Number(selectedContact.userId));
+        if (selectedContact && open) {
+            loadConversation(selectedContact);
         }
-    }, [selectedContact?.userId, open, loadConversation]);
+    }, [selectedKey, open, loadConversation]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [messages]);
 
-    // Chỉ có DUY NHẤT 1 listener tại WebChatDrawerHost -> Mở đúng 1 Drawer, bấm X đóng sạch 100%!
     useEffect(() => {
         const handler = (e: Event) => {
             const custom = e as CustomEvent<{ contact?: IWebChatContact; jobId?: number | string; jobName?: string }>;
             setOpen(true);
             if (custom.detail?.contact) {
                 const target = custom.detail.contact;
+                const key = getThreadKey(target);
                 selectedContactRef.current = target;
                 setSelectedContact(target);
                 setContextJobId(custom.detail.jobId);
-                setContacts(prev => prev.some(c => Number(c.userId) === Number(target.userId)) ? prev : [target, ...prev]);
+                setContacts(prev => prev.some(c => getThreadKey(c) === key) ? prev : [target, ...prev]);
                 if (custom.detail.jobName) {
                     setInputValue(prev => prev || `Chào tiệm bánh, mình muốn hỏi thêm về vị trí "${custom.detail.jobName}" ạ!`);
                 }
@@ -197,8 +208,8 @@ export const WebChatDrawerHost = () => {
         return () => window.removeEventListener(OPEN_WEB_CHAT_EVENT, handler);
     }, []);
 
-    // Lắng nghe tin nhắn thời gian thực qua WebSocket STOMP (/topic/web-chat/{userId})
-    // Dùng ref cho open/selectedContact để giữ kết nối ổn định 1 lần duy nhất trong suốt phiên đăng nhập
+    // Lắng nghe tin nhắn realtime từ /topic/web-chat/{userId}
+    // Backend fanout tới ứng viên + TẤT CẢ HR đang hoạt động của tiệm (HR1, HR2...).
     useEffect(() => {
         if (!stompClient || !stompClient.connected || !currentUser?.id) return;
         const myId = Number(currentUser.id);
@@ -207,19 +218,23 @@ export const WebChatDrawerHost = () => {
             if (!frame.body) return;
             try {
                 const incoming: IWebChatMessage = JSON.parse(frame.body);
-                const senderId = Number(incoming.senderId);
-                const receiverId = Number(incoming.receiverId);
-                const partnerId = senderId === myId ? receiverId : senderId;
+                const incomingKey = getThreadKey(incoming);
+                const active = selectedContactRef.current;
+                const isViewingThread = openRef.current && active && getThreadKey(active) === incomingKey;
 
-                const isDrawerOpen = openRef.current;
-                const activePartner = selectedContactRef.current;
-                const isViewingPartner = isDrawerOpen && activePartner && Number(activePartner.userId) === partnerId;
+                const isIncomingFromOtherSide = incoming.companyId && incoming.candidateId
+                    ? (Number(incoming.candidateId) === myId
+                        ? incoming.senderType === 'BAKERY_STAFF'
+                        : incoming.senderType === 'CANDIDATE')
+                    : Number(incoming.receiverId) === myId;
 
-                if (isViewingPartner) {
+                if (isViewingThread) {
                     setMessages(prev => prev.some(m => Number(m.id) === Number(incoming.id)) ? prev : [...prev, incoming]);
-                    if (receiverId === myId) {
-                        // Đang mở đúng khung chat với người gửi -> đánh dấu đã đọc ngay trên DB để đồng bộ badge = 0
-                        callMarkWebChatRead(partnerId)
+                    if (isIncomingFromOtherSide) {
+                        const markPromise = incoming.companyId && incoming.candidateId
+                            ? callMarkWebChatThreadRead(incoming.companyId, incoming.candidateId)
+                            : callMarkWebChatRead(Number(incoming.senderId));
+                        markPromise
                             .then((res) => {
                                 if (res?.data !== undefined) {
                                     publishUnreadCount(res.data.unreadCount || 0);
@@ -229,8 +244,8 @@ export const WebChatDrawerHost = () => {
                             .catch(() => loadContacts());
                         return;
                     }
-                } else if (receiverId === myId) {
-                    publishUnreadCount(cachedUnreadCount + 1);
+                } else if (isIncomingFromOtherSide) {
+                    loadUnread();
                 }
                 loadContacts();
             } catch {
@@ -238,22 +253,22 @@ export const WebChatDrawerHost = () => {
             }
         });
         return () => sub.unsubscribe();
-    }, [stompClient, currentUser?.id, loadContacts]);
+    }, [stompClient, currentUser?.id, loadContacts, loadUnread]);
 
-    // Fallback nhẹ: nếu đang mở khung chat mà WebSocket tạm ngắt (ví dụ Render vừa ngủ dậy), tự đồng bộ lại mỗi 8 giây
+    // Fallback nhẹ nếu WebSocket tạm ngắt
     useEffect(() => {
         if (!open || !isAuthenticated || (stompClient && stompClient.connected)) return;
         const timer = setInterval(() => {
             loadContacts();
-            if (selectedContactRef.current?.userId) {
-                loadConversation(Number(selectedContactRef.current.userId));
+            if (selectedContactRef.current) {
+                loadConversation(selectedContactRef.current);
             }
         }, 8000);
         return () => clearInterval(timer);
     }, [open, isAuthenticated, stompClient, loadContacts, loadConversation]);
 
     const handleSelectContact = (item: IWebChatContact) => {
-        if (Number(selectedContact?.userId) !== Number(item.userId)) {
+        if (getThreadKey(selectedContact) !== getThreadKey(item)) {
             setContextJobId(undefined);
             setInputValue('');
         }
@@ -267,7 +282,13 @@ export const WebChatDrawerHost = () => {
         setInputValue('');
         setSending(true);
         try {
-            const res = await callSendWebChatMessage(selectedContact.userId, text, contextJobId);
+            const res = await callSendWebChatMessage({
+                companyId: selectedContact.companyId,
+                candidateId: selectedContact.candidateId,
+                receiverId: selectedContact.userId,
+                jobId: contextJobId,
+                content: text
+            });
             if (res?.data) {
                 setMessages(prev => prev.some(m => Number(m.id) === Number(res.data!.id)) ? prev : [...prev, res.data!]);
                 setContextJobId(undefined);
@@ -289,9 +310,16 @@ export const WebChatDrawerHost = () => {
     return (
         <Drawer
             title={
-                <Space>
+                <Space wrap>
                     <MessageOutlined style={{ color: '#1677ff' }} />
-                    <span>JobCake Messenger (HR ↔ Ứng Viên • WebSocket STOMP)</span>
+                    <span>JobCake Messenger</span>
+                    {isStaffView ? (
+                        <Tag color="blue" icon={<ShopOutlined />} style={{ margin: 0 }}>
+                            Hộp thư chung: {currentUser?.company?.name}
+                        </Tag>
+                    ) : (
+                        <Tag color="default" style={{ margin: 0 }}>Tiệm bánh ↔ Bạn</Tag>
+                    )}
                 </Space>
             }
             placement="right"
@@ -308,14 +336,19 @@ export const WebChatDrawerHost = () => {
                         <div style={{ padding: 24 }}>
                             <Empty
                                 image={Empty.PRESENTED_IMAGE_SIMPLE}
-                                description="Chưa có cuộc trò chuyện. Ứng viên có thể bấm 'Nhắn tin với Tiệm bánh' ở trang việc làm!"
+                                description={
+                                    isStaffView
+                                        ? "Chưa có ứng viên nào nhắn tin vào hộp thư của tiệm."
+                                        : "Chưa có cuộc trò chuyện. Bạn có thể bấm 'Nhắn Tin Với Tiệm Bánh' ở trang việc làm!"
+                                }
                             />
                         </div>
                     ) : (
                         <List
                             dataSource={contacts}
                             renderItem={item => {
-                                const active = Number(selectedContact?.userId) === Number(item.userId);
+                                const active = getThreadKey(selectedContact) === getThreadKey(item);
+                                const isBakeryItem = item.roleName === 'BAKERY_INBOX';
                                 return (
                                     <List.Item
                                         onClick={() => handleSelectContact(item)}
@@ -329,13 +362,20 @@ export const WebChatDrawerHost = () => {
                                         <List.Item.Meta
                                             avatar={
                                                 <Badge count={item.unreadCount} size="small">
-                                                    <Avatar style={{ backgroundColor: '#1677ff' }} icon={<UserOutlined />} />
+                                                    <Avatar
+                                                        style={{ backgroundColor: isBakeryItem ? '#0d9488' : '#1677ff' }}
+                                                        icon={isBakeryItem ? <ShopOutlined /> : <UserOutlined />}
+                                                    />
                                                 </Badge>
                                             }
                                             title={
                                                 <Space size={4} wrap>
                                                     <Text strong style={{ fontSize: 13 }}>{item.name}</Text>
-                                                    {item.companyName && <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>{item.companyName}</Tag>}
+                                                    {isBakeryItem ? (
+                                                        <Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>Hộp thư tiệm</Tag>
+                                                    ) : (
+                                                        item.companyName && <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>{item.companyName}</Tag>
+                                                    )}
                                                 </Space>
                                             }
                                             description={
@@ -355,20 +395,28 @@ export const WebChatDrawerHost = () => {
                 <div style={{ width: '64%', display: 'flex', flexDirection: 'column', height: '100%' }}>
                     {!selectedContact ? (
                         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                            <Empty description="Chọn một người ở bên trái để bắt đầu nhắn tin trực tuyến" />
+                            <Empty description="Chọn một cuộc trò chuyện ở bên trái để bắt đầu nhắn tin" />
                         </div>
                     ) : (
                         <>
                             <div style={{ padding: '10px 16px', borderBottom: '1px solid #e5e7eb', background: '#fff' }}>
-                                <Text strong>{selectedContact.name}</Text>
+                                <Space size={8} wrap>
+                                    <Text strong>{selectedContact.name}</Text>
+                                    {selectedContact.roleName === 'BAKERY_INBOX' && (
+                                        <Tag color="cyan" style={{ margin: 0 }}>Hộp thư chung tuyển dụng</Tag>
+                                    )}
+                                </Space>
                                 <div style={{ fontSize: 12, color: '#6b7280' }}>
-                                    {selectedContact.email} {selectedContact.companyName ? `• ${selectedContact.companyName}` : ''}
+                                    {selectedContact.roleName === 'BAKERY_INBOX'
+                                        ? 'Tất cả HR đang hoạt động của tiệm đều xem và trả lời tại đây'
+                                        : `${selectedContact.email}${selectedContact.companyName ? ` • ${selectedContact.companyName}` : ''}`}
                                 </div>
                             </div>
 
                             <div style={{ flex: 1, padding: '14px 16px', overflowY: 'auto', background: '#f8fafc' }}>
                                 {messages.map(msg => {
                                     const isMine = Number(msg.senderId) === Number(currentUser?.id);
+                                    const isFromBakeryStaff = msg.senderType === 'BAKERY_STAFF';
                                     return (
                                         <div
                                             key={msg.id}
@@ -389,6 +437,11 @@ export const WebChatDrawerHost = () => {
                                                     boxShadow: '0 1px 2px rgba(0,0,0,0.04)'
                                                 }}
                                             >
+                                                {isFromBakeryStaff && (
+                                                    <div style={{ fontSize: 11, opacity: isMine ? 0.9 : 0.75, marginBottom: 3, fontWeight: 600 }}>
+                                                        {isMine ? `Bạn (${msg.senderName})` : `${msg.senderName}${msg.companyName ? ` • ${msg.companyName}` : ''}`}
+                                                    </div>
+                                                )}
                                                 {msg.jobName && (
                                                     <div style={{ fontSize: 11, opacity: 0.85, marginBottom: 4, fontWeight: 600 }}>
                                                         📌 Vị trí: {msg.jobName}

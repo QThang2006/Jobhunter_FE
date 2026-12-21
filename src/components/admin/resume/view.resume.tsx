@@ -8,6 +8,7 @@ dayjs.extend(customParseFormat);
 import { useState, useEffect } from 'react';
 import { FileTextOutlined, VideoCameraOutlined, ShopOutlined, CopyOutlined, CalendarOutlined, CheckCircleOutlined, MessageOutlined } from '@ant-design/icons';
 import { triggerOpenWebChat } from "@/components/share/web-chat-drawer";
+import { useAppSelector } from "@/redux/hooks";
 const { Option } = Select;
 
 interface IProps {
@@ -19,6 +20,7 @@ interface IProps {
 }
 
 const ViewDetailResume = (props: IProps) => {
+    const currentUser = useAppSelector(state => state.account.user);
     const [isSubmit, setIsSubmit] = useState<boolean>(false);
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
     const [isOfferModalOpen, setIsOfferModalOpen] = useState<boolean>(false);
@@ -285,13 +287,16 @@ const ViewDetailResume = (props: IProps) => {
                             <Button
                                 icon={<MessageOutlined />}
                                 onClick={() => {
+                                    const resolvedCompanyId = dataInit?.companyId || dataInit?.company?.id || currentUser?.company?.id;
                                     triggerOpenWebChat(
                                         {
                                             userId: Number(dataInit.user.id),
+                                            companyId: resolvedCompanyId ? Number(resolvedCompanyId) : undefined,
+                                            candidateId: Number(dataInit.user.id),
                                             name: dataInit.user.name || dataInit.email,
                                             email: dataInit.email,
                                             roleName: 'USER',
-                                            companyName: '',
+                                            companyName: dataInit?.companyName || currentUser?.company?.name || '',
                                             lastMessage: `Trao đổi hồ sơ: ${dataInit?.job?.name || ''}`,
                                             lastMessageAt: null,
                                             unreadCount: 0
