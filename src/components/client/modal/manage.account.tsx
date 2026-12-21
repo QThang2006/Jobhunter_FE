@@ -1,11 +1,11 @@
-import { Avatar, Button, Col, Form, Modal, Row, Select, Space, Table, Tabs, Tag, message, notification, Input } from "antd";
+import { Avatar, Button, Col, Divider, Empty, Form, Modal, Row, Select, Space, Table, Tabs, Tag, message, notification, Input } from "antd";
 import type { TabsProps } from 'antd';
-import { IResume, ISubscribers } from "@/types/backend";
+import { IEmploymentHistory, IResume, ISubscribers } from "@/types/backend";
 import { useState, useEffect, useCallback } from 'react';
-import { callCreateSubscriber, callFetchAccount, callFetchAllSkill, callFetchResumeByUser, callGetSubscriberSkills, callUpdateSubscriber, callUpdateProfile, callFetchProfile, callUpdatePassword } from "@/config/api";
+import { callAcceptResumeOffer, callCreateSubscriber, callDeclineResumeOffer, callFetchAccount, callFetchAllSkill, callFetchMyEmploymentHistory, callFetchResumeByUser, callFetchUpcomingShiftsCount, callGetSubscriberSkills, callResignBakery, callUpdateSubscriber, callUpdateProfile, callFetchProfile, callUpdatePassword } from "@/config/api";
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { MonitorOutlined, ScheduleOutlined, ShopOutlined, VideoCameraOutlined } from "@ant-design/icons";
+import { CheckCircleOutlined, CloseCircleOutlined, HistoryOutlined, LogoutOutlined, MonitorOutlined, ScheduleOutlined, ShopOutlined, VideoCameraOutlined } from "@ant-design/icons";
 import { SKILLS_LIST, getCompanyDetailPath, getCompanyLogoUrl, hasBakeryAccess } from "@/config/utils";
 import { useAppDispatch, useAppSelector } from "@/redux/hooks";
 import { setUserLoginInfo } from "@/redux/slice/accountSlide";
@@ -57,6 +57,141 @@ const UserResume = (props: any) => {
         return () => sub.unsubscribe();
     }, [stompClient, user?.id, fetchResume, dispatch]);
 
+    const refreshAccountSilently = useCallback(async () => {
+        try {
+            const res = await callFetchAccount();
+            if (res?.data?.user) {
+                dispatch(setUserLoginInfo(res.data.user));
+            }
+        } catch {
+            // Silent refresh
+        }
+    }, [dispatch]);
+
+    const handleAcceptOffer = async (record: IResume) => {
+        if (!record?.id) return;
+        let upcomingCount = 0;
+        if (user?.company?.id) {
+            try {
+                const countRes = await callFetchUpcomingShiftsCount();
+                upcomingCount = countRes?.data?.count ?? 0;
+            } catch {
+                upcomingCount = 0;
+            }
+        }
+        const newBakery = record.companyName || 'tiệm bánh mới';
+        const isSwitching = Boolean(user?.company?.id && user?.company?.name !== newBakery);
+
+        Modal.confirm({
+            title: isSwitching ? `Xác nhận chuyển sang ${newBakery}` : `Chấp nhận Offer từ ${newBakery}`,
+            icon: <CheckCircleOutlined style={{ color: '#52c41a' }} />,
+            content: (
+                <div style={{ marginTop: 8, lineHeight: 1.6 }}>
+                    {isSwitching ? (
+                        <>
+                            <p style={{ marginBottom: 6 }}>
+                                Bạn hiện đang làm tại <strong>{user.company?.name}</strong>.
+                            </p>
+                            <p style={{ marginBottom: 6 }}>
+                                Khi chấp nhận Offer vị trí <strong>{record.job?.name}</strong> tại <strong>{newBakery}</strong>:
+                            </p>
+                            <ul style={{ paddingLeft: 18, margin: 0, color: '#4b5563', fontSize: 13 }}>
+                                <li>Lịch sử làm việc tại <strong>{user.company?.name}</strong> sẽ được đóng lại (lý do: Chuyển tiệm).</li>
+                                <li>
+                                    {upcomingCount > 0
+                                        ? <><strong>{upcomingCount} ca làm sắp tới</strong> tại tiệm cũ sẽ chuyển sang <strong>CANCELLED</strong> để HR sắp xếp người thay thế.</>
+                                        : <>Các ca chưa làm (nếu có) tại tiệm cũ sẽ chuyển sang <strong>CANCELLED</strong>.</>}
+                                </li>
+                                <li>Các ca cũ đã hoàn thành (<strong>COMPLETED</strong>) vẫn được giữ nguyên để đối soát.</li>
+                                <li>Các Offer đang chờ khác (nếu có) sẽ tự động bị từ chối.</li>
+                            </ul>
+                        </>
+                    ) : (
+                        <p style={{ margin: 0 }}>
+                            Bạn xác nhận chấp nhận Offer vị trí <strong>{record.job?.name}</strong> tại <strong>{newBakery}</strong>?
+                        </p>
+                    )}
+                </div>
+            ),
+            okText: 'Chấp nhận Offer',
+            cancelText: 'Hủy',
+            onOk: async () => {
+                const res = await callAcceptResumeOffer(record.id!);
+                if (res?.data) {
+                    const cancelled = res.data.cancelledShifts || 0;
+                    message.success(
+                        res.data.previousCompanyName
+                            ? `Đã chuyển sang ${res.data.companyName}! (${cancelled} ca sắp tới tại ${res.data.previousCompanyName} đã chuyển sang Đã hủy)`
+                            : `Chúc mừng! Bạn đã trở thành nhân viên của ${res.data.companyName}.`
+                    );
+                    await Promise.all([fetchResume(), refreshAccountSilently()]);
+                } else {
+                    notification.error({ message: 'Không thể chấp nhận Offer', description: res?.message });
+                }
+            }
+        });
+    };
+
+    const handleDeclineOffer = (record: IResume) => {
+        if (!record?.id) return;
+        Modal.confirm({
+            title: `Từ chối Offer từ ${record.companyName || 'tiệm bánh'}`,
+            icon: <CloseCircleOutlined style={{ color: '#ff4d4f' }} />,
+            content: `Bạn có chắc muốn từ chối Offer vị trí "${record.job?.name || ''}"?`,
+            okText: 'Từ chối',
+            okType: 'danger',
+            cancelText: 'Hủy',
+            onOk: async () => {
+                const res = await callDeclineResumeOffer(record.id!);
+                if (res?.statusCode === 200) {
+                    message.success('Đã từ chối Offer.');
+                    fetchResume();
+                } else {
+                    notification.error({ message: 'Có lỗi xảy ra', description: res?.message });
+                }
+            }
+        });
+    };
+
+    const renderResumeStatus = (record: IResume) => {
+        const status = record.status || 'PENDING';
+        const colorMap: Record<string, string> = {
+            PENDING: 'gold',
+            REVIEWING: 'blue',
+            OFFERED: 'purple',
+            APPROVED: 'green',
+            REJECTED: 'red',
+        };
+        const labelMap: Record<string, string> = {
+            PENDING: 'Chờ duyệt',
+            REVIEWING: 'Đang xét / PV',
+            OFFERED: 'Có Offer mới',
+            APPROVED: 'Đã nhận việc',
+            REJECTED: 'Từ chối',
+        };
+        return (
+            <Space direction="vertical" size={4}>
+                <Tag color={colorMap[status] || 'default'} style={{ margin: 0 }}>
+                    {labelMap[status] || status}
+                </Tag>
+                {status === 'OFFERED' && record.note && (
+                    <div style={{
+                        fontSize: 12,
+                        color: '#5b21b6',
+                        background: '#f5f3ff',
+                        border: '1px solid #ddd6fe',
+                        borderRadius: 6,
+                        padding: '4px 8px',
+                        maxWidth: 240,
+                        whiteSpace: 'pre-line'
+                    }}>
+                        {record.note}
+                    </div>
+                )}
+            </Space>
+        );
+    };
+
     const columns: ColumnsType<IResume> = [
         {
             title: 'STT',
@@ -71,18 +206,19 @@ const UserResume = (props: any) => {
             }
         },
         {
-            title: 'Công Ty',
+            title: 'Tiệm bánh',
             dataIndex: "companyName",
 
         },
         {
-            title: 'Job title',
+            title: 'Vị trí',
             dataIndex: ["job", "name"],
 
         },
         {
             title: 'Trạng thái',
             dataIndex: "status",
+            render: (_v, record) => renderResumeStatus(record),
         },
         {
             title: 'Ngày rải CV',
@@ -103,13 +239,33 @@ const UserResume = (props: any) => {
                     return `${import.meta.env.VITE_BACKEND_URL}/storage/resume/${url}`;
                 };
                 return (
-                    <Space size={10}>
+                    <Space size={8} wrap>
                         <a
                             href={getFileUrl(record?.url)}
                             target="_blank"
                             rel="noreferrer"
                         >Xem CV</a>
-                        {record?.id && (
+                        {record?.status === 'OFFERED' && (
+                            <>
+                                <Button
+                                    size="small"
+                                    type="primary"
+                                    icon={<CheckCircleOutlined />}
+                                    onClick={() => handleAcceptOffer(record)}
+                                >
+                                    Chấp nhận
+                                </Button>
+                                <Button
+                                    size="small"
+                                    danger
+                                    icon={<CloseCircleOutlined />}
+                                    onClick={() => handleDeclineOffer(record)}
+                                >
+                                    Từ chối
+                                </Button>
+                            </>
+                        )}
+                        {record?.id && record?.status === 'REVIEWING' && (
                             <Button
                                 size="small"
                                 type="primary"
@@ -129,6 +285,7 @@ const UserResume = (props: any) => {
     return (
         <div style={{ overflowX: 'auto' }}>
             <Table<IResume>
+                rowKey="id"
                 columns={columns}
                 dataSource={listCV}
                 loading={isFetching}
@@ -141,11 +298,72 @@ const UserResume = (props: any) => {
 
 const UserUpdateInfo = ({ onCloseModal }: { onCloseModal: (v: boolean) => void }) => {
     const user = useAppSelector(state => state.account.user);
+    const dispatch = useAppDispatch();
     const navigate = useNavigate();
     const [form] = Form.useForm();
     const [isSubmit, setIsSubmit] = useState(false);
+    const [histories, setHistories] = useState<IEmploymentHistory[]>([]);
+    const [loadingHistory, setLoadingHistory] = useState(false);
+    const [resignModalOpen, setResignModalOpen] = useState(false);
+    const [resignNote, setResignNote] = useState('');
+    const [resignLoading, setResignLoading] = useState(false);
+    const [upcomingCount, setUpcomingCount] = useState(0);
     const hasBakery = hasBakeryAccess(user);
     const logoUrl = getCompanyLogoUrl(user?.company?.logo);
+
+    const fetchHistory = useCallback(async () => {
+        if (!user?.id) return;
+        setLoadingHistory(true);
+        try {
+            const res = await callFetchMyEmploymentHistory();
+            if (res?.data) {
+                setHistories(res.data);
+            }
+        } finally {
+            setLoadingHistory(false);
+        }
+    }, [user?.id]);
+
+    useEffect(() => {
+        fetchHistory();
+    }, [fetchHistory, user?.company?.id]);
+
+    const openResignModal = async () => {
+        setResignNote('');
+        try {
+            const res = await callFetchUpcomingShiftsCount();
+            setUpcomingCount(res?.data?.count ?? 0);
+        } catch {
+            setUpcomingCount(0);
+        }
+        setResignModalOpen(true);
+    };
+
+    const handleConfirmResign = async () => {
+        setResignLoading(true);
+        const res = await callResignBakery(resignNote);
+        if (res?.data) {
+            const cancelled = res.data.cancelledShifts || 0;
+            message.success(
+                cancelled > 0
+                    ? `Đã rời ${res.data.previousCompanyName}. ${cancelled} ca sắp tới đã chuyển sang Đã hủy.`
+                    : `Đã rời ${res.data.previousCompanyName}.`
+            );
+            setResignModalOpen(false);
+            try {
+                const accRes = await callFetchAccount();
+                if (accRes?.data?.user) {
+                    dispatch(setUserLoginInfo(accRes.data.user));
+                }
+            } catch {
+                // Silent refresh
+            }
+            fetchHistory();
+        } else {
+            notification.error({ message: 'Không thể rời tiệm', description: res?.message });
+        }
+        setResignLoading(false);
+    };
 
     useEffect(() => {
         // Fill data from Redux first (Name, Email)
@@ -256,6 +474,14 @@ const UserUpdateInfo = ({ onCloseModal }: { onCloseModal: (v: boolean) => void }
                                     Lịch ca làm
                                 </Button>
                             )}
+                            <Button
+                                size="small"
+                                danger
+                                icon={<LogoutOutlined />}
+                                onClick={openResignModal}
+                            >
+                                Rời tiệm
+                            </Button>
                         </>
                     ) : (
                         <Button
@@ -314,6 +540,109 @@ const UserUpdateInfo = ({ onCloseModal }: { onCloseModal: (v: boolean) => void }
                 </Col>
             </Row>
         </Form>
+
+        <Divider style={{ margin: '20px 0 14px' }} />
+
+        <div>
+            <div style={{ fontWeight: 600, fontSize: 15, color: '#111827', marginBottom: 10, display: 'flex', alignItems: 'center', gap: 6 }}>
+                <HistoryOutlined style={{ color: '#1677ff' }} />
+                Lịch sử làm việc
+            </div>
+            <Table<IEmploymentHistory>
+                rowKey="id"
+                size="small"
+                loading={loadingHistory}
+                pagination={false}
+                dataSource={histories}
+                scroll={{ x: 560 }}
+                locale={{ emptyText: <Empty description="Chưa có lịch sử làm việc tại tiệm bánh nào" /> }}
+                columns={[
+                    {
+                        title: 'Tiệm bánh',
+                        key: 'company',
+                        render: (_v, rec) => {
+                            const img = getCompanyLogoUrl(rec.companyLogo);
+                            return (
+                                <Space size={8}>
+                                    <Avatar
+                                        size={24}
+                                        src={img || undefined}
+                                        icon={!img ? <ShopOutlined /> : undefined}
+                                        style={{ backgroundColor: '#fff', border: '1px solid #e5e7eb', color: '#1677ff' }}
+                                    />
+                                    <span style={{ fontWeight: 500 }}>{rec.companyName || 'Tiệm bánh'}</span>
+                                </Space>
+                            );
+                        }
+                    },
+                    {
+                        title: 'Vị trí',
+                        dataIndex: 'jobName',
+                        render: (v) => v || '—',
+                    },
+                    {
+                        title: 'Thời gian',
+                        key: 'period',
+                        render: (_v, rec) => (
+                            <span>
+                                {rec.startDate ? dayjs(rec.startDate).format('DD/MM/YYYY') : '—'}
+                                {' → '}
+                                {rec.endDate ? dayjs(rec.endDate).format('DD/MM/YYYY') : <strong>Hiện tại</strong>}
+                            </span>
+                        ),
+                    },
+                    {
+                        title: 'Trạng thái',
+                        key: 'status',
+                        render: (_v, rec) => {
+                            if (rec.status === 'ACTIVE') return <Tag color="green">Đang làm</Tag>;
+                            if (rec.endReason === 'SWITCHED_COMPANY') return <Tag color="purple">Đã chuyển tiệm</Tag>;
+                            if (rec.endReason === 'RESIGNED') return <Tag color="orange">Đã nghỉ việc</Tag>;
+                            return <Tag>Đã kết thúc</Tag>;
+                        },
+                    },
+                    {
+                        title: 'Ghi chú',
+                        dataIndex: 'note',
+                        render: (v) => <span style={{ fontSize: 12, color: '#4b5563' }}>{v || '—'}</span>,
+                    },
+                ]}
+            />
+        </div>
+
+        <Modal
+            title={`Xác nhận rời ${user?.company?.name || 'tiệm bánh'}`}
+            open={resignModalOpen}
+            onOk={handleConfirmResign}
+            onCancel={() => setResignModalOpen(false)}
+            confirmLoading={resignLoading}
+            okText="Xác nhận nghỉ việc"
+            okType="danger"
+            cancelText="Hủy"
+            destroyOnClose
+        >
+            <div style={{ lineHeight: 1.6, marginBottom: 12 }}>
+                <p style={{ marginBottom: 6 }}>
+                    Khi rời <strong>{user?.company?.name}</strong>:
+                </p>
+                <ul style={{ paddingLeft: 18, margin: 0, color: '#4b5563', fontSize: 13 }}>
+                    <li>Lịch sử làm việc tại tiệm này sẽ được đóng lại (lý do: Nghỉ việc).</li>
+                    <li>
+                        {upcomingCount > 0
+                            ? <><strong>{upcomingCount} ca làm sắp tới</strong> sẽ chuyển sang trạng thái <strong>CANCELLED</strong> để HR xếp người thay thế.</>
+                            : <>Các ca chưa làm (nếu có) sẽ chuyển sang trạng thái <strong>CANCELLED</strong>.</>}
+                    </li>
+                    <li>Các ca đã hoàn thành (<strong>COMPLETED</strong>) vẫn được giữ nguyên để đối soát lương.</li>
+                    <li>Tài khoản sẽ chuyển về trạng thái <strong>Ứng viên tự do</strong> và ẩn mục lịch ca làm.</li>
+                </ul>
+            </div>
+            <Input.TextArea
+                rows={3}
+                value={resignNote}
+                onChange={(e) => setResignNote(e.target.value)}
+                placeholder="Lý do nghỉ việc (không bắt buộc)..."
+            />
+        </Modal>
         </div>
     )
 }

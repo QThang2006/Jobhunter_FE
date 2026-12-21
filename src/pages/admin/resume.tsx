@@ -113,6 +113,7 @@ const ResumePage = () => {
                 let label = record.status || 'PENDING';
                 if (record.status === 'PENDING') color = 'gold';
                 if (record.status === 'REVIEWING') color = 'blue';
+                if (record.status === 'OFFERED') color = 'purple';
                 if (record.status === 'APPROVED') color = 'green';
                 if (record.status === 'REJECTED') color = 'red';
 
@@ -121,6 +122,11 @@ const ResumePage = () => {
                         <Tag color={color} style={{ fontWeight: 500, borderRadius: 4 }}>
                             {label}
                         </Tag>
+                        {record.candidateCompanyName && (
+                            <span style={{ fontSize: 11, color: '#7c3aed' }}>
+                                Đang làm: {record.candidateCompanyName}
+                            </span>
+                        )}
                         {record.interviewDate && (
                             <span style={{ fontSize: 11, color: '#1677ff' }}>
                                 🕒 {record.interviewTime} ({record.interviewDate})
@@ -137,6 +143,7 @@ const ResumePage = () => {
                     valueEnum={{
                         PENDING: 'PENDING',
                         REVIEWING: 'REVIEWING',
+                        OFFERED: 'OFFERED',
                         APPROVED: 'APPROVED',
                         REJECTED: 'REJECTED',
                     }}

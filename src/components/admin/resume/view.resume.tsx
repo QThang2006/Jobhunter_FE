@@ -21,7 +21,9 @@ interface IProps {
 const ViewDetailResume = (props: IProps) => {
     const [isSubmit, setIsSubmit] = useState<boolean>(false);
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+    const [isOfferModalOpen, setIsOfferModalOpen] = useState<boolean>(false);
     const [interviewForm] = Form.useForm();
+    const [offerForm] = Form.useForm();
     const { onClose, open, dataInit, setDataInit, reloadTable } = props;
     const [form] = Form.useForm();
     const [interviewType, setInterviewType] = useState<'ONLINE_P2P' | 'OFFLINE'>('ONLINE_P2P');
@@ -51,41 +53,18 @@ const ViewDetailResume = (props: IProps) => {
             return;
         }
 
-        // Khi HR chọn "APPROVED" (Nhận việc chính thức) → Xác nhận tuyển dụng
-        if (status === 'APPROVED') {
-            Modal.confirm({
-                title: 'Xác Nhận Tuyển Dụng Chính Thức',
-                zIndex: 1200,
-                icon: <CheckCircleOutlined style={{ color: '#52c41a' }} />,
-                content: (
-                    <div style={{ marginTop: 8 }}>
-                        <p>Ứng viên <strong>{dataInit?.email}</strong> đã hoàn thành phỏng vấn và đạt yêu cầu.</p>
-                        <p style={{ margin: 0, color: '#4b5563', fontSize: 13, lineHeight: 1.5 }}>
-                            Khi chuyển sang trạng thái <strong>APPROVED</strong>, hệ thống sẽ tự động gửi <strong>Email Chúc Mừng Trúng Tuyển</strong> đến ứng viên, giải phóng lịch phỏng vấn và liên kết tài khoản nhân viên vào chi nhánh tiệm bánh.
-                        </p>
-                    </div>
-                ),
-                okText: 'Xác Nhận Nhận Việc',
-                cancelText: 'Hủy',
-                okButtonProps: { style: { borderRadius: 6 } },
-                cancelButtonProps: { style: { borderRadius: 6 } },
-                onOk: async () => {
-                    setIsSubmit(true);
-                    const res = await callUpdateResumeStatus(dataInit?.id, 'APPROVED');
-                    if (res.data) {
-                        message.success("🎉 Hồ sơ đã được DUYỆT CHÍNH THỨC! Đã gửi email chúc mừng và giải phóng lịch phỏng vấn.");
-                        setDataInit(null);
-                        onClose(false);
-                        reloadTable();
-                    } else {
-                        notification.error({
-                            message: 'Có lỗi xảy ra',
-                            description: res.message
-                        });
-                    }
-                    setIsSubmit(false);
-                }
+        // Khi HR chọn "OFFERED" (Gửi đề nghị nhận việc / Offer) → Mở modal nhập nội dung Offer
+        if (status === 'OFFERED') {
+            offerForm.setFieldsValue({
+                note: dataInit?.note || ''
             });
+            setIsOfferModalOpen(true);
+            return;
+        }
+
+        // Chặn duyệt trực tiếp APPROVED — luôn phải gửi Offer (OFFERED) để ứng viên chủ động chọn
+        if (status === 'APPROVED') {
+            message.warning("Vui lòng chọn OFFERED để gửi đề nghị nhận việc — ứng viên sẽ tự so sánh và chấp nhận.");
             return;
         }
 
@@ -277,9 +256,11 @@ const ViewDetailResume = (props: IProps) => {
                 maskClosable={false}
                 destroyOnClose
                 extra={
-                    <Button loading={isSubmit} type="primary" onClick={handleChangeStatus} style={{ borderRadius: 6 }}>
-                        Cập Nhật Trạng Thái
-                    </Button>
+                    dataInit?.status !== 'APPROVED' ? (
+                        <Button loading={isSubmit} type="primary" onClick={handleChangeStatus} style={{ borderRadius: 6 }}>
+                            Cập Nhật Trạng Thái
+                        </Button>
+                    ) : null
                 }
             >
                 {dataInit?.id && (
@@ -369,14 +350,26 @@ const ViewDetailResume = (props: IProps) => {
                     <Descriptions.Item label="Trạng thái xử lý" style={{ width: '50%' }}>
                         <Form form={form}>
                             <Form.Item name={"status"} style={{ margin: 0 }}>
-                                <Select style={{ width: "100%" }} defaultValue={dataInit?.status}>
+                                <Select
+                                    style={{ width: "100%" }}
+                                    defaultValue={dataInit?.status}
+                                    disabled={dataInit?.status === 'APPROVED'}
+                                >
                                     <Option value="PENDING">PENDING (Chờ xem xét)</Option>
                                     <Option value="REVIEWING">REVIEWING (Duyệt hồ sơ & Lên lịch phỏng vấn)</Option>
-                                    <Option value="APPROVED">APPROVED (Trúng tuyển & Tiếp nhận chính thức)</Option>
+                                    <Option value="OFFERED">OFFERED (Gửi đề nghị nhận việc / Offer)</Option>
+                                    {dataInit?.status === 'APPROVED' && (
+                                        <Option value="APPROVED" disabled>APPROVED (Ứng viên đã chấp nhận Offer)</Option>
+                                    )}
                                     <Option value="REJECTED">REJECTED (Từ chối hồ sơ)</Option>
                                 </Select>
                             </Form.Item>
                         </Form>
+                        {dataInit?.status === 'APPROVED' && (
+                            <div style={{ fontSize: 12, color: '#16a34a', marginTop: 4 }}>
+                                Ứng viên đã chấp nhận Offer & vào làm chính thức.
+                            </div>
+                        )}
                     </Descriptions.Item>
 
                     <Descriptions.Item label="Vị trí ứng tuyển" style={{ width: '50%' }}>
@@ -384,7 +377,14 @@ const ViewDetailResume = (props: IProps) => {
                     </Descriptions.Item>
 
                     <Descriptions.Item label="Tiệm bánh / Chi nhánh" style={{ width: '50%' }}>
-                        {dataInit?.companyName || dataInit?.company?.name || 'Tiệm Bánh'}
+                        <Space direction="vertical" size={4}>
+                            <span>{dataInit?.companyName || dataInit?.company?.name || 'Tiệm Bánh'}</span>
+                            {dataInit?.candidateCompanyName && (
+                                <Tag color="purple" style={{ margin: 0 }}>
+                                    Ứng viên đang làm tại: {dataInit.candidateCompanyName}
+                                </Tag>
+                            )}
+                        </Space>
                     </Descriptions.Item>
 
                     <Descriptions.Item label="Ngày nộp hồ sơ" style={{ width: '50%' }}>
@@ -515,8 +515,83 @@ const ViewDetailResume = (props: IProps) => {
                             )}
                         </>
                     )}
+                    {dataInit?.status === 'OFFERED' && dataInit?.note && (
+                        <Descriptions.Item label="Nội dung Offer đã gửi" span={2}>
+                            <div style={{
+                                color: '#5b21b6',
+                                background: '#f5f3ff',
+                                padding: '10px 14px',
+                                borderRadius: 6,
+                                border: '1px solid #ddd6fe',
+                                whiteSpace: 'pre-line'
+                            }}>
+                                {dataInit.note}
+                            </div>
+                        </Descriptions.Item>
+                    )}
                 </Descriptions>
             </Drawer>
+
+            {/* Modal gửi đề nghị nhận việc (OFFERED) */}
+            <Modal
+                title={<span style={{ color: '#111827', fontWeight: 600 }}>Gửi Đề Nghị Nhận Việc (Offer)</span>}
+                open={isOfferModalOpen}
+                zIndex={1200}
+                confirmLoading={isSubmit}
+                onOk={async () => {
+                    const values = await offerForm.validateFields();
+                    setIsSubmit(true);
+                    const res = await callUpdateResumeStatus(dataInit?.id, 'OFFERED', { note: values.note });
+                    if (res?.data) {
+                        message.success("Đã gửi Offer tới ứng viên! Ứng viên có thể chấp nhận hoặc từ chối trong mục CV của tôi.");
+                        setIsOfferModalOpen(false);
+                        offerForm.resetFields();
+                        setDataInit(null);
+                        onClose(false);
+                        reloadTable();
+                    } else {
+                        notification.error({
+                            message: 'Có lỗi xảy ra',
+                            description: res?.message
+                        });
+                    }
+                    setIsSubmit(false);
+                }}
+                onCancel={() => {
+                    setIsOfferModalOpen(false);
+                    offerForm.resetFields();
+                }}
+                okText="Gửi Offer"
+                cancelText="Hủy"
+                width={520}
+                destroyOnClose
+            >
+                {dataInit?.candidateCompanyName && (
+                    <div style={{
+                        marginBottom: 12,
+                        padding: '8px 12px',
+                        borderRadius: 6,
+                        background: '#f5f3ff',
+                        border: '1px solid #ddd6fe',
+                        fontSize: 13,
+                        color: '#5b21b6'
+                    }}>
+                        Ứng viên hiện đang làm tại <strong>{dataInit.candidateCompanyName}</strong>. Sau khi ứng viên chấp nhận Offer này, hệ thống sẽ tự động kết thúc lịch sử tiệm cũ, hủy các ca chưa làm và chuyển nhân sự về tiệm của bạn.
+                    </div>
+                )}
+                <Form form={offerForm} layout="vertical">
+                    <Form.Item
+                        label="Thông tin Offer (mức lương, ngày bắt đầu dự kiến, lời nhắn...)"
+                        name="note"
+                        rules={[{ required: true, message: 'Vui lòng nhập nội dung Offer gửi ứng viên!' }]}
+                    >
+                        <Input.TextArea
+                            rows={4}
+                            placeholder="Ví dụ: Mức lương 15 triệu/tháng + phụ cấp ca sáng. Dự kiến bắt đầu ngày 01/01/2027..."
+                        />
+                    </Form.Item>
+                </Form>
+            </Modal>
 
             {/* Modal xếp lịch phỏng vấn (Online P2P WebRTC hoặc Trực tiếp tại tiệm) */}
             <Modal

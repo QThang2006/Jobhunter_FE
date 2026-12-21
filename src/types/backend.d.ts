@@ -129,6 +129,7 @@ export interface IResume {
     interviewType?: 'ONLINE_P2P' | 'ONLINE_MEET' | 'OFFLINE';
     note?: string;
     companyName?: string;
+    candidateCompanyName?: string;
     company?: {
         id?: string | number;
         name: string;
@@ -237,6 +238,20 @@ export interface IWorkShift {
     };
     createdAt?: string;
     updatedAt?: string;
+}
+
+export interface IEmploymentHistory {
+    id: number;
+    companyId?: number;
+    companyName?: string;
+    companyLogo?: string;
+    jobId?: number;
+    jobName?: string;
+    startDate?: string;
+    endDate?: string;
+    status: 'ACTIVE' | 'ENDED';
+    endReason?: 'RESIGNED' | 'SWITCHED_COMPANY' | 'ADMIN_REMOVED';
+    note?: string;
 }
 
 export interface IWebChatContact {

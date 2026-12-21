@@ -1,4 +1,4 @@
-import { IBackendRes, ICompany, IAccount, IUser, IModelPaginate, IGetAccount, IJob, IResume, IPermission, IRole, ISkill, ISubscribers, IWorkShift, IWebChatContact, IWebChatMessage, IWebRtcRoomInfo } from '@/types/backend';
+import { IBackendRes, ICompany, IAccount, IUser, IModelPaginate, IGetAccount, IJob, IResume, IPermission, IRole, ISkill, ISubscribers, IWorkShift, IEmploymentHistory, IWebChatContact, IWebChatMessage, IWebRtcRoomInfo } from '@/types/backend';
 import axios from 'config/axios-customize';
 import { nonAccentVietnamese } from '@/config/utils';
 
@@ -242,8 +242,28 @@ export const callQuickApplyResume = (data: {
     return axios.post<IBackendRes<IResume>>('/api/v1/resumes/quick-apply', data);
 }
 
-export const callUpdateResumeStatus = (id: any, status: string) => {
-    return axios.put<IBackendRes<IResume>>(`/api/v1/resumes`, { id, status })
+export const callUpdateResumeStatus = (id: any, status: string, extra?: { note?: string }) => {
+    return axios.put<IBackendRes<IResume>>(`/api/v1/resumes`, { id, status, ...(extra || {}) })
+}
+
+export const callFetchMyEmploymentHistory = () => {
+    return axios.get<IBackendRes<IEmploymentHistory[]>>(`/api/v1/employment/history`);
+}
+
+export const callFetchUpcomingShiftsCount = () => {
+    return axios.get<IBackendRes<{ count: number; companyName?: string | null }>>(`/api/v1/employment/upcoming-shifts-count`);
+}
+
+export const callResignBakery = (note?: string) => {
+    return axios.post<IBackendRes<{ previousCompanyName: string; cancelledShifts: number }>>(`/api/v1/employment/resign`, { note });
+}
+
+export const callAcceptResumeOffer = (id: string | number) => {
+    return axios.post<IBackendRes<{ companyName: string; previousCompanyName?: string | null; cancelledShifts: number }>>(`/api/v1/resumes/${id}/accept-offer`);
+}
+
+export const callDeclineResumeOffer = (id: string | number) => {
+    return axios.post<IBackendRes<void>>(`/api/v1/resumes/${id}/decline-offer`);
 }
 
 export const callDeleteResume = (id: string) => {
