@@ -116,3 +116,24 @@ export const groupByPermission = (data: any[]): { module: string; permissions: I
         return { module: key, permissions: value as IPermission[] };
     });
 };
+
+export const hasBakeryAccess = (user?: {
+    company?: { id?: string | number | null } | null;
+    role?: { permissions?: { module?: string }[] } | null;
+} | null): boolean => {
+    return Boolean(
+        user?.company?.id ||
+        user?.role?.permissions?.some(p => p.module === 'SHIFTS')
+    );
+};
+
+export const getCompanyLogoUrl = (logo?: string): string => {
+    if (!logo) return '';
+    if (logo.startsWith('http://') || logo.startsWith('https://')) return logo;
+    return `${import.meta.env.VITE_BACKEND_URL}/storage/company/${logo}`;
+};
+
+export const getCompanyDetailPath = (company?: { id?: string | number; name?: string } | null): string => {
+    if (!company?.id) return '/company';
+    return `/company/${convertSlug(company.name || 'tiem-banh')}?id=${company.id}`;
+};

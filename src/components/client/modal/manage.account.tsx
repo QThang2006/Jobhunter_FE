@@ -1,15 +1,17 @@
-import { Button, Col, Form, Modal, Row, Select, Space, Table, Tabs, message, notification, Input } from "antd";
+import { Avatar, Button, Col, Form, Modal, Row, Select, Space, Table, Tabs, Tag, message, notification, Input } from "antd";
 import type { TabsProps } from 'antd';
 import { IResume, ISubscribers } from "@/types/backend";
 import { useState, useEffect, useCallback } from 'react';
-import { callCreateSubscriber, callFetchAllSkill, callFetchResumeByUser, callGetSubscriberSkills, callUpdateSubscriber, callUpdateProfile, callFetchProfile, callUpdatePassword } from "@/config/api";
+import { callCreateSubscriber, callFetchAccount, callFetchAllSkill, callFetchResumeByUser, callGetSubscriberSkills, callUpdateSubscriber, callUpdateProfile, callFetchProfile, callUpdatePassword } from "@/config/api";
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { MonitorOutlined, VideoCameraOutlined } from "@ant-design/icons";
-import { SKILLS_LIST } from "@/config/utils";
-import { useAppSelector } from "@/redux/hooks";
+import { MonitorOutlined, ScheduleOutlined, ShopOutlined, VideoCameraOutlined } from "@ant-design/icons";
+import { SKILLS_LIST, getCompanyDetailPath, getCompanyLogoUrl, hasBakeryAccess } from "@/config/utils";
+import { useAppDispatch, useAppSelector } from "@/redux/hooks";
+import { setUserLoginInfo } from "@/redux/slice/accountSlide";
 import { useWebSocket } from "@/context/websocket.context";
 import UserShiftSchedule from "@/components/client/shift/user.shift";
+import { useNavigate } from "react-router-dom";
 
 interface IProps {
     open: boolean;
@@ -36,15 +38,24 @@ const UserResume = (props: any) => {
     }, [fetchResume])
 
     const user = useAppSelector(state => state.account.user);
+    const dispatch = useAppDispatch();
 
     useEffect(() => {
         if (!stompClient || !stompClient.connected || !user?.id) return;
         // Subscribe riêng theo userId — chỉ nhận sự kiện của chính mình
-        const sub = stompClient.subscribe(`/topic/resumes/${user.id}`, () => {
+        const sub = stompClient.subscribe(`/topic/resumes/${user.id}`, async () => {
             fetchResume();
+            try {
+                const res = await callFetchAccount();
+                if (res?.data?.user) {
+                    dispatch(setUserLoginInfo(res.data.user));
+                }
+            } catch {
+                // Silent refresh
+            }
         });
         return () => sub.unsubscribe();
-    }, [stompClient, user?.id, fetchResume]);
+    }, [stompClient, user?.id, fetchResume, dispatch]);
 
     const columns: ColumnsType<IResume> = [
         {
@@ -128,18 +139,20 @@ const UserResume = (props: any) => {
     )
 }
 
-const UserUpdateInfo = (props: any) => {
+const UserUpdateInfo = ({ onCloseModal }: { onCloseModal: (v: boolean) => void }) => {
     const user = useAppSelector(state => state.account.user);
+    const navigate = useNavigate();
     const [form] = Form.useForm();
     const [isSubmit, setIsSubmit] = useState(false);
+    const hasBakery = hasBakeryAccess(user);
+    const logoUrl = getCompanyLogoUrl(user?.company?.logo);
 
     useEffect(() => {
         // Fill data from Redux first (Name, Email)
-        if (user) {
+        if (user?.id) {
             form.setFieldsValue({
                 email: user.email,
                 name: user.name,
-                // age, gender, address will wait for API or be user input
             });
         }
 
@@ -155,7 +168,7 @@ const UserUpdateInfo = (props: any) => {
             }
         }
         init();
-    }, [user])
+    }, [user?.id])
 
     const onFinish = async (values: any) => {
         const { name, age, gender, address } = values;
@@ -170,7 +183,98 @@ const UserUpdateInfo = (props: any) => {
     }
 
     return (
-        <Form onFinish={onFinish} form={form} layout="vertical">
+        <div>
+            <div style={{
+                marginBottom: 20,
+                padding: '14px 16px',
+                borderRadius: 10,
+                border: user?.company?.id ? '1px solid #bfdbfe' : '1px solid #e5e7eb',
+                background: user?.company?.id ? '#f0f7ff' : '#f9fafb',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 12
+            }}>
+                <Space size={12} align="center">
+                    <Avatar
+                        size={44}
+                        src={logoUrl || undefined}
+                        icon={!logoUrl ? <ShopOutlined /> : undefined}
+                        style={{
+                            backgroundColor: '#fff',
+                            border: '1px solid #dbeafe',
+                            color: user?.company?.id ? '#1677ff' : '#9ca3af',
+                            flexShrink: 0
+                        }}
+                    />
+                    <div>
+                        <div style={{ fontSize: 12, color: '#6b7280', marginBottom: 2 }}>
+                            Tiệm bánh đang làm việc
+                        </div>
+                        <Space size={8} wrap>
+                            <span style={{ fontWeight: 700, color: '#111827', fontSize: 15 }}>
+                                {user?.company?.id ? (user.company.name || 'Tiệm bánh') : 'Chưa thuộc tiệm bánh'}
+                            </span>
+                            {user?.company?.id ? (
+                                <Tag color="green" style={{ margin: 0 }}>Đang làm việc</Tag>
+                            ) : (
+                                <Tag style={{ margin: 0 }}>Ứng viên tự do</Tag>
+                            )}
+                        </Space>
+                        {!user?.company?.id && (
+                            <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>
+                                Khi hồ sơ được duyệt nhận việc, nơi làm và lịch ca sẽ tự động hiển thị tại đây.
+                            </div>
+                        )}
+                    </div>
+                </Space>
+
+                <Space wrap>
+                    {user?.company?.id ? (
+                        <>
+                            <Button
+                                size="small"
+                                icon={<ShopOutlined />}
+                                onClick={() => {
+                                    onCloseModal(false);
+                                    navigate(getCompanyDetailPath(user.company));
+                                }}
+                            >
+                                Xem tiệm
+                            </Button>
+                            {hasBakery && (
+                                <Button
+                                    size="small"
+                                    type="primary"
+                                    icon={<ScheduleOutlined />}
+                                    onClick={() => {
+                                        onCloseModal(false);
+                                        navigate('/my-shifts');
+                                    }}
+                                >
+                                    Lịch ca làm
+                                </Button>
+                            )}
+                        </>
+                    ) : (
+                        <Button
+                            size="small"
+                            type="primary"
+                            ghost
+                            icon={<ShopOutlined />}
+                            onClick={() => {
+                                onCloseModal(false);
+                                navigate('/job');
+                            }}
+                        >
+                            Tìm việc ngành bánh
+                        </Button>
+                    )}
+                </Space>
+            </div>
+
+            <Form onFinish={onFinish} form={form} layout="vertical">
             <Row gutter={[20, 20]} style={{ margin: 0 }}>
                 <Col span={24}>
                     <Form.Item label="Email" name="email" initialValue={user?.email}>
@@ -210,6 +314,7 @@ const UserUpdateInfo = (props: any) => {
                 </Col>
             </Row>
         </Form>
+        </div>
     )
 }
 
@@ -393,9 +498,37 @@ const JobByEmail = (props: any) => {
 
 const ManageAccount = (props: IProps) => {
     const { open, onClose } = props;
+    const dispatch = useAppDispatch();
+    const user = useAppSelector(state => state.account.user);
+    const hasBakery = hasBakeryAccess(user);
+    const [activeKey, setActiveKey] = useState<string>('user-resume');
+
+    useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const res = await callFetchAccount();
+                if (!cancelled && res?.data?.user) {
+                    dispatch(setUserLoginInfo(res.data.user));
+                }
+            } catch {
+                // Silent refresh
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [open, dispatch]);
+
+    useEffect(() => {
+        if (activeKey === 'user-shift' && !hasBakery) {
+            setActiveKey('user-resume');
+        }
+    }, [activeKey, hasBakery]);
 
     const onChange = (key: string) => {
-        // console.log(key);
+        setActiveKey(key);
     };
 
     const items: TabsProps['items'] = [
@@ -404,11 +537,11 @@ const ManageAccount = (props: IProps) => {
             label: `CV của tôi`,
             children: <UserResume />,
         },
-        {
+        ...(hasBakery ? [{
             key: 'user-shift',
             label: `Lịch ca làm của tôi`,
             children: <UserShiftSchedule />,
-        },
+        }] : []),
         {
             key: 'email-by-skills',
             label: `Nhận Job qua Email`,
@@ -417,7 +550,7 @@ const ManageAccount = (props: IProps) => {
         {
             key: 'user-update-info',
             label: `Hồ sơ`,
-            children: <UserUpdateInfo />,
+            children: <UserUpdateInfo onCloseModal={onClose} />,
         },
         {
             key: 'user-password',
@@ -444,7 +577,7 @@ const ManageAccount = (props: IProps) => {
             >
                 <div style={{ minHeight: 350, overflowX: 'hidden' }}>
                     <Tabs
-                        defaultActiveKey="user-resume"
+                        activeKey={activeKey}
                         items={items}
                         onChange={onChange}
                         size="small"

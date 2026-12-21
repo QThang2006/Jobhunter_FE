@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { HomeOutlined, ShopOutlined, ApartmentOutlined, ContactsOutlined, FireOutlined, LogoutOutlined, MenuFoldOutlined, RiseOutlined, ScheduleOutlined } from '@ant-design/icons';
-import { Avatar, Drawer, Dropdown, MenuProps, Space, message } from 'antd';
+import { Avatar, Drawer, Dropdown, MenuProps, Space, Tag, message } from 'antd';
 import { Menu, ConfigProvider } from 'antd';
 import styles from '@/styles/client.module.scss';
 import { isMobile } from 'react-device-detect';
@@ -9,11 +9,13 @@ import { GiCroissant } from 'react-icons/gi';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { useAppDispatch, useAppSelector } from '@/redux/hooks';
-import { callLogout } from '@/config/api';
-import { setLogoutAction } from '@/redux/slice/accountSlide';
+import { callFetchAccount, callLogout } from '@/config/api';
+import { setLogoutAction, setUserLoginInfo } from '@/redux/slice/accountSlide';
 import ManageAccount from './modal/manage.account';
 import NotificationBell from '@/components/share/notification-bell';
 import WebChatWidget from '@/components/share/web-chat-drawer';
+import { useWebSocket } from '@/context/websocket.context';
+import { hasBakeryAccess } from '@/config/utils';
 
 const Header = (props: any) => {
     const navigate = useNavigate();
@@ -21,6 +23,8 @@ const Header = (props: any) => {
 
     const isAuthenticated = useAppSelector(state => state.account.isAuthenticated);
     const user = useAppSelector(state => state.account.user);
+    const hasBakery = hasBakeryAccess(user);
+    const { stompClient } = useWebSocket();
     const [openMobileMenu, setOpenMobileMenu] = useState<boolean>(false);
 
     const [current, setCurrent] = useState('home');
@@ -31,6 +35,21 @@ const Header = (props: any) => {
     useEffect(() => {
         setCurrent(location.pathname);
     }, [location])
+
+    useEffect(() => {
+        if (!stompClient || !stompClient.connected || !user?.id) return;
+        const sub = stompClient.subscribe(`/topic/resumes/${user.id}`, async () => {
+            try {
+                const res = await callFetchAccount();
+                if (res?.data?.user) {
+                    dispatch(setUserLoginInfo(res.data.user));
+                }
+            } catch {
+                // Silent refresh — keep current session intact
+            }
+        });
+        return () => sub.unsubscribe();
+    }, [stompClient, user?.id, dispatch]);
 
     const items: MenuProps['items'] = [
         {
@@ -65,7 +84,7 @@ const Header = (props: any) => {
         }
     }
 
-    const itemsDropdown = [
+    const actionDropdownItems: MenuProps['items'] = [
         {
             label: <label
                 style={{ cursor: 'pointer' }}
@@ -77,7 +96,7 @@ const Header = (props: any) => {
             key: 'manage-account',
             icon: <ContactsOutlined />
         },
-        ...((user.company?.id || user.role?.permissions?.some(p => p.module === 'SHIFTS')) ? [{
+        ...(hasBakery ? [{
             label: <Link
                 to={"/my-shifts"}
                 onClick={() => setOpenMobileMenu(false)}
@@ -107,7 +126,28 @@ const Header = (props: any) => {
         },
     ];
 
-    const itemsMobiles = [
+    const itemsDropdown: MenuProps['items'] = [
+        {
+            key: 'account-summary',
+            disabled: true,
+            label: (
+                <div style={{ cursor: 'default', lineHeight: 1.4, padding: '2px 0' }}>
+                    <div style={{ fontWeight: 600, color: '#111827', fontSize: 13 }}>{user?.name}</div>
+                    <Tag
+                        icon={<ShopOutlined />}
+                        color={user?.company?.id ? 'blue' : 'default'}
+                        style={{ marginTop: 4, marginInlineEnd: 0, maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                        {user?.company?.name || 'Ứng viên tự do'}
+                    </Tag>
+                </div>
+            ),
+        },
+        { type: 'divider' },
+        ...actionDropdownItems,
+    ];
+
+    const itemsMobiles: MenuProps['items'] = [
         {
             label: <Link to={'/'} onClick={() => setOpenMobileMenu(false)}>Trang Chủ</Link>,
             key: '/',
@@ -123,7 +163,7 @@ const Header = (props: any) => {
             key: '/company',
             icon: <ApartmentOutlined />,
         },
-        ...itemsDropdown
+        ...actionDropdownItems
     ];
 
     return (
@@ -196,6 +236,13 @@ const Header = (props: any) => {
                             <div>
                                 <div style={{ fontWeight: 600, fontSize: 14 }}>{user?.name}</div>
                                 <div style={{ fontSize: 12, color: '#888' }}>{user?.email}</div>
+                                <Tag
+                                    icon={<ShopOutlined />}
+                                    color={user?.company?.id ? 'blue' : 'default'}
+                                    style={{ marginTop: 4, marginInlineEnd: 0, fontSize: 11, maxWidth: 185, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                                >
+                                    {user?.company?.name || 'Ứng viên tự do'}
+                                </Tag>
                             </div>
                         </Space>
                     ) : "Danh mục Chức năng"
