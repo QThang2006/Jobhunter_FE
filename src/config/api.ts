@@ -445,21 +445,15 @@ export const callFetchWebChatThread = (companyId: number | string, candidateId: 
     return axios.get<IBackendRes<IWebChatMessage[]>>(`/api/v1/web-chat/thread?companyId=${companyId}&candidateId=${candidateId}`);
 };
 
-export const callFetchWebChatMessages = (partnerId: number | string) => {
-    return axios.get<IBackendRes<IWebChatMessage[]>>(`/api/v1/web-chat/messages/${partnerId}`);
-};
-
 export const callSendWebChatMessage = (payload: {
-    companyId?: number | string;
-    candidateId?: number | string;
-    receiverId?: number | string;
+    companyId: number | string;
+    candidateId: number | string;
     jobId?: number | string;
     content: string;
 }) => {
     return axios.post<IBackendRes<IWebChatMessage>>('/api/v1/web-chat/send', {
-        companyId: payload.companyId ? Number(payload.companyId) : null,
-        candidateId: payload.candidateId ? Number(payload.candidateId) : null,
-        receiverId: payload.receiverId ? Number(payload.receiverId) : null,
+        companyId: Number(payload.companyId),
+        candidateId: Number(payload.candidateId),
         jobId: payload.jobId ? Number(payload.jobId) : null,
         content: payload.content
     });
@@ -477,10 +471,6 @@ export const callMarkWebChatThreadRead = (companyId: number | string, candidateI
     return axios.put<IBackendRes<{ unreadCount: number }>, IBackendRes<{ unreadCount: number }>>(
         `/api/v1/web-chat/thread/read?companyId=${companyId}&candidateId=${candidateId}`
     );
-};
-
-export const callMarkWebChatRead = (partnerId: number | string) => {
-    return axios.put<IBackendRes<{ unreadCount: number }>, IBackendRes<{ unreadCount: number }>>(`/api/v1/web-chat/messages/${partnerId}/read`);
 };
 
 /**

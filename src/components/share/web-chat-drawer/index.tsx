@@ -4,10 +4,8 @@ import { MessageOutlined, SendOutlined, ShopOutlined, UserOutlined } from '@ant-
 import dayjs from 'dayjs';
 import {
     callFetchWebChatContacts,
-    callFetchWebChatMessages,
     callFetchWebChatThread,
     callFetchWebChatUnreadCount,
-    callMarkWebChatRead,
     callMarkWebChatThreadRead,
     callSendWebChatMessage
 } from '@/config/api';
@@ -27,10 +25,9 @@ const publishUnreadCount = (count: number) => {
     window.dispatchEvent(new CustomEvent<number>(UNREAD_COUNT_SYNC_EVENT, { detail: cachedUnreadCount }));
 };
 
-const getThreadKey = (item?: { companyId?: number; candidateId?: number; userId?: number } | null): string => {
-    if (!item) return '';
-    if (item.companyId && item.candidateId) return `${item.companyId}:${item.candidateId}`;
-    return `legacy:${item.userId ?? ''}`;
+const getThreadKey = (item?: { companyId?: number; candidateId?: number } | null): string => {
+    if (!item?.companyId || !item?.candidateId) return '';
+    return `${item.companyId}:${item.candidateId}`;
 };
 
 export const triggerOpenWebChat = (contact?: IWebChatContact, jobId?: number | string, jobName?: string) => {
@@ -143,11 +140,9 @@ export const WebChatDrawerHost = () => {
     }, [isAuthenticated]);
 
     const loadConversation = useCallback(async (target: IWebChatContact) => {
-        if (!isAuthenticated) return;
+        if (!isAuthenticated || !target.companyId || !target.candidateId) return;
         try {
-            const res = target.companyId && target.candidateId
-                ? await callFetchWebChatThread(target.companyId, target.candidateId)
-                : await callFetchWebChatMessages(target.userId);
+            const res = await callFetchWebChatThread(target.companyId, target.candidateId);
             if (res?.data) {
                 setMessages(res.data);
                 loadUnread();
@@ -222,19 +217,14 @@ export const WebChatDrawerHost = () => {
                 const active = selectedContactRef.current;
                 const isViewingThread = openRef.current && active && getThreadKey(active) === incomingKey;
 
-                const isIncomingFromOtherSide = incoming.companyId && incoming.candidateId
-                    ? (Number(incoming.candidateId) === myId
-                        ? incoming.senderType === 'BAKERY_STAFF'
-                        : incoming.senderType === 'CANDIDATE')
-                    : Number(incoming.receiverId) === myId;
+                const isIncomingFromOtherSide = Number(incoming.candidateId) === myId
+                    ? incoming.senderType === 'BAKERY_STAFF'
+                    : incoming.senderType === 'CANDIDATE';
 
                 if (isViewingThread) {
                     setMessages(prev => prev.some(m => Number(m.id) === Number(incoming.id)) ? prev : [...prev, incoming]);
-                    if (isIncomingFromOtherSide) {
-                        const markPromise = incoming.companyId && incoming.candidateId
-                            ? callMarkWebChatThreadRead(incoming.companyId, incoming.candidateId)
-                            : callMarkWebChatRead(Number(incoming.senderId));
-                        markPromise
+                    if (isIncomingFromOtherSide && incoming.companyId && incoming.candidateId) {
+                        callMarkWebChatThreadRead(incoming.companyId, incoming.candidateId)
                             .then((res) => {
                                 if (res?.data !== undefined) {
                                     publishUnreadCount(res.data.unreadCount || 0);
@@ -277,7 +267,7 @@ export const WebChatDrawerHost = () => {
     };
 
     const handleSend = async () => {
-        if (!selectedContact || !inputValue.trim() || sending) return;
+        if (!selectedContact?.companyId || !selectedContact?.candidateId || !inputValue.trim() || sending) return;
         const text = inputValue.trim();
         setInputValue('');
         setSending(true);
@@ -285,7 +275,6 @@ export const WebChatDrawerHost = () => {
             const res = await callSendWebChatMessage({
                 companyId: selectedContact.companyId,
                 candidateId: selectedContact.candidateId,
-                receiverId: selectedContact.userId,
                 jobId: contextJobId,
                 content: text
             });
@@ -374,7 +363,9 @@ export const WebChatDrawerHost = () => {
                                                     {isBakeryItem ? (
                                                         <Tag color="cyan" style={{ fontSize: 10, margin: 0 }}>Hộp thư tiệm</Tag>
                                                     ) : (
-                                                        item.companyName && <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>{item.companyName}</Tag>
+                                                        !isStaffView && item.companyName && (
+                                                            <Tag color="blue" style={{ fontSize: 10, margin: 0 }}>{item.companyName}</Tag>
+                                                        )
                                                     )}
                                                 </Space>
                                             }
